@@ -132,6 +132,7 @@ h2{font-size:20px;font-weight:600}
 .work{display:grid;grid-template-columns:minmax(0,1fr);gap:0 16px;align-items:start}
 body.ro .work{grid-template-columns:minmax(0,1fr)}
 body.ro .palette,body.ro .edit-only{display:none}
+body.guest .member-only{display:none}
 
 /* Lagpalett */
 .palette{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
@@ -343,16 +344,16 @@ td.under{color:var(--amber);font-weight:600}
 
   <div class="work">
     <aside class="side" aria-label="Verktyg och visning">
-      <div class="tools edit-only">
-        <button class="btn" id="undo" disabled>Ångra</button>
-        <button class="btn desk-only" id="newpass">Nytt pass</button>
-        <button class="btn desk-only" id="copy">Kopiera vecka</button>
+      <div class="tools member-only">
+        <button class="btn edit-only" id="undo" disabled>Ångra</button>
+        <button class="btn desk-only edit-only" id="newpass">Nytt pass</button>
+        <button class="btn desk-only edit-only" id="copy">Kopiera vecka</button>
         <button class="btn desk-only" id="export">Exportera Excel</button>
-        <button class="btn desk-only" id="hours">Öppettider</button>
+        <button class="btn desk-only edit-only" id="hours">Öppettider</button>
         <button class="btn desk-only" id="sbx" hidden>Smartbook-export</button>
         <button class="btn desk-only" id="reg" hidden>Register</button>
         <button class="btn desk-only" id="users" hidden>Användare</button>
-        <span class="savestate" id="savestate" aria-live="polite"></span>
+        <span class="savestate edit-only" id="savestate" aria-live="polite"></span>
       </div>
       <div class="viewbar">
         <div class="seg" id="fType" role="group" aria-label="Visa typ av pass">
@@ -382,7 +383,7 @@ td.under{color:var(--amber);font-weight:600}
     <ul class="warnlist" id="warnlist"></ul>
   </section>
 
-  <section class="panel edit-only" id="statpanel">
+  <section class="panel member-only" id="statpanel">
     <h2>Statistik</h2>
     <div class="statbar">
       <label><span>Från</span><input type="date" id="sFrom"></label>
@@ -482,11 +483,11 @@ td.under{color:var(--amber);font-weight:600}
 
 <dialog id="dlgUsers" aria-labelledby="dlgUsersH">
   <h2 id="dlgUsersH">Användare</h2>
-  <p class="dlgnote">De här personerna får ändra schemat. Alla andra kan bara läsa det. En planerare ändrar pass i de hallar som är ikryssade. Kommun ändrar i alla hallar och sköter register och export till Smartbook, men inte användare.</p>
+  <p class="dlgnote">De här personerna kan logga in. En planerare ändrar pass i de hallar som är ikryssade. Kommun ändrar i alla hallar och sköter register och export till Smartbook, men inte användare. En läsare ser statistiken och kan exportera till Excel, men kan inte ändra något.</p>
   <ul class="ulist" id="uList"></ul>
   <form id="inviteForm">
     <div class="uacc" style="margin-bottom:8px">
-      <label>Roll <select id="uRole"><option value="editor">Planerare</option><option value="kommun">Kommun</option></select></label>
+      <label>Roll <select id="uRole"><option value="editor">Planerare</option><option value="kommun">Kommun</option><option value="viewer">Läsare</option></select></label>
       <span class="uhalls" id="uRinks"></span>
     </div>
     <div class="inviterow">
@@ -741,7 +742,7 @@ function showNotice(){
   else if(state.loadErr){t="Schemat går inte att nå just nu. Det som visas kan vara inaktuellt.";err=true;}
   else if(!state.connected){t="Hämtar schemat…";}
   else if(state.user&&!state.role){t="Du är inloggad, men kontot har inte rätt att ändra schemat.";}
-  else if(state.user&&!state.canEdit){t="Du kan läsa den här hallen men inte ändra den. Välj en av dina hallar för att planera.";}
+  else if(state.user&&!state.canEdit&&state.role!=="viewer"){t="Du kan läsa den här hallen men inte ändra den. Välj en av dina hallar för att planera.";}
   n.textContent=t;n.classList.toggle("err",err);
 }
 function diff(oldList,newList){
@@ -823,6 +824,7 @@ function render(){
   if(drag&&drag.active){pendingRender=true;return;}
   pendingRender=false;
   document.body.classList.toggle("ro",!state.canEdit);
+  document.body.classList.toggle("guest",!state.role);
   renderHead(); renderPalette(); renderCal(); renderAgenda(); renderWarnings(); renderStats();
 }
 function renderHead(){
@@ -990,7 +992,7 @@ function statRange(){
   return f&&t&&f<=t?[f,t]:null;
 }
 async function loadStats(){
-  if(!sb||!state.canEdit||!state.rinkId) return;
+  if(!sb||!state.role||!state.rinkId) return;
   const r=statRange(); if(!r){state.stats=null;state.statErr="Välj ett slutdatum som inte ligger före startdatumet.";renderStats();return;}
   const seq=++statSeq,all=$("#sRink").value==="all";
   try{
@@ -1770,9 +1772,10 @@ async function applySession(session){
   let role=null,mine=null;
   if(state.user){
     const r=await sb.rpc("my_access"),d=r.error?null:r.data;
-    if(d&&["super","kommun","editor"].includes(d.role)){
+    if(d&&["super","kommun","editor","viewer"].includes(d.role)){
       role=d.role;
-      mine=role==="editor"?(Array.isArray(d.rinks)?d.rinks:[]):null;
+      /* Läsare får inte ändra i någon hall */
+      mine=role==="editor"?(Array.isArray(d.rinks)?d.rinks:[]):role==="viewer"?[]:null;
     }
   }
   state.role=role; state.myRinks=mine; state.writeErr=""; if(!role) undoStack.length=0;
@@ -1819,7 +1822,7 @@ async function api(action,extra){
   return d;
 }
 const uFail=e=>{$("#uErr").textContent=UERR[e&&e.message]||"Det gick inte just nu. Försök igen om en stund.";};
-const ROLE_TXT={super:"Superanvändare",kommun:"Kommun",editor:"Planerare"};
+const ROLE_TXT={super:"Superanvändare",kommun:"Kommun",editor:"Planerare",viewer:"Läsare"};
 const rinkChecks=sel=>state.rinks.map(r=>h("label",null,h("input",{type:"checkbox",value:r.id,checked:sel.includes(r.id)}),r.name));
 async function loadUsers(){
   const ul=$("#uList"); ul.replaceChildren(h("li",null,h("span",{class:"who2",text:"Hämtar…"})));
@@ -1830,12 +1833,12 @@ async function loadUsers(){
       const li=h("li",null,h("div",{class:"who2"},h("b",{text:u.email}),h("span",{text:`${kind}, ${st}${u.me?" (du)":""}`})));
       if(!u.me){
         const nl=h("button",{class:"btn",type:"button",text:"Ny länk"});
-        nl.addEventListener("click",()=>makeLink("link",u.email,u.active));
+        nl.addEventListener("click",()=>makeLink("link",u.email,u.active,{role:u.role}));
         li.append(nl);
       }
       if(!u.me&&u.role!=="super"){
-        const sel=h("select",{"aria-label":`Roll för ${u.email}`},h("option",{value:"editor",text:"Planerare"}),h("option",{value:"kommun",text:"Kommun"}));
-        sel.value=u.role==="kommun"?"kommun":"editor";
+        const sel=h("select",{"aria-label":`Roll för ${u.email}`},h("option",{value:"editor",text:"Planerare"}),h("option",{value:"kommun",text:"Kommun"}),h("option",{value:"viewer",text:"Läsare"}));
+        sel.value=["kommun","viewer"].includes(u.role)?u.role:"editor";
         const box=h("span",{class:"uhalls"},rinkChecks(u.rink_ids||[]));
         box.hidden=sel.value!=="editor";
         const acc=h("div",{class:"uacc"},sel,box);
@@ -1850,7 +1853,7 @@ async function loadUsers(){
         li.append(acc);
         const rm=h("button",{class:"btn danger",type:"button",text:"Ta bort"});
         rm.addEventListener("click",async()=>{
-          if(!(await confirmBox(`${u.email} kan inte längre ändra schemat och kontot tas bort.`,"Ta bort användare"))) return;
+          if(!(await confirmBox(`${u.email} kan inte längre logga in. Kontot tas bort.`,"Ta bort användare"))) return;
           $("#uErr").textContent=""; $("#uLinkBox").hidden=true;
           try{await api("remove",{email:u.email});}catch(e){uFail(e);}
           loadUsers();
@@ -1867,11 +1870,12 @@ async function makeLink(action,email,existing,extra){
     const d=await api(action,Object.assign({email},extra||{}));
     const base=location.origin+location.pathname;
     const link=`${base}?token_hash=${encodeURIComponent(d.token_hash)}&type=${encodeURIComponent(d.type)}`;
-    const fresh=d.type==="invite";
-    $("#uLinkText").textContent=fresh?`Skicka länken till ${d.email}. Personen öppnar den, väljer ett lösenord och kan sedan ändra schemat.`
+    const fresh=d.type==="invite",reader=!!extra&&extra.role==="viewer";
+    const can=reader?"se statistiken för istiderna":"ändra schemat";
+    $("#uLinkText").textContent=fresh?`Skicka länken till ${d.email}. Personen öppnar den, väljer ett lösenord och kan sedan ${can}.`
       :`Skicka länken till ${d.email}. Den loggar in personen och låter hen välja ett nytt lösenord.`;
     $("#uLink").value=link;
-    const body=`Hej!\n\nDu har fått behörighet att ändra istiderna. Öppna länken och välj ett lösenord:\n\n${link}\n\nLänken fungerar en gång och bara en begränsad tid. Säg till om den har slutat fungera, så skickar jag en ny.\n\nSedan loggar du in på ${base} med din e-postadress och lösenordet du valde.`;
+    const body=`Hej!\n\nDu har fått ${reader?"ett konto för att följa istiderna och statistiken":"behörighet att ändra istiderna"}. Öppna länken och välj ett lösenord:\n\n${link}\n\nLänken fungerar en gång och bara en begränsad tid. Säg till om den har slutat fungera, så skickar jag en ny.\n\nSedan loggar du in på ${base} med din e-postadress och lösenordet du valde.`;
     $("#uMail").href=`mailto:${encodeURIComponent(d.email)}?subject=${encodeURIComponent("Inbjudan till istidsplaneraren")}&body=${encodeURIComponent(body)}`;
     $("#uLinkBox").hidden=false;
     if(action==="invite"){$("#uEmail").value="";loadUsers();}

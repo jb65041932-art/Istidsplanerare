@@ -47,7 +47,7 @@ Deno.serve(async (req: Request) => {
   };
 
   // Roller som går att dela ut här. Superanvändare läggs bara till direkt i databasen.
-  const ROLES = ["editor", "kommun"];
+  const ROLES = ["editor", "kommun", "viewer"];
   // Bara hallar som finns släpps igenom. Utan uppgift får planeraren alla hallar.
   const cleanRinks = async (v: unknown) => {
     const { data, error } = await admin.from("rinks").select("id");
